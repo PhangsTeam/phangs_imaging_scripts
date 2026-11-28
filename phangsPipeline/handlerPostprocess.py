@@ -1198,6 +1198,39 @@ if casa_enabled:
 
             return
 
+        def _get_pb_filename(
+                self,
+                target=None,
+                product=None,
+                config=None,
+                in_pb_tag='pb',
+                imaging_method='tclean',
+        ):
+            """
+            Find the staged pb file for a target+product+config combo
+
+            For a feather config, this will fall back to the pb of
+            the parent interferometric config.
+            """
+
+            feather_configs = self._kh.get_feather_configs() or []
+
+            if config not in feather_configs:
+                return self._fname_dict(
+                    target=target, config=config, product=product,
+                    imaging_method=imaging_method)[in_pb_tag]
+            elif imaging_method == 'sdintimaging':
+                # Renamed to the tclean-style file names
+                return self._fname_dict(
+                    target=target, config=config, product=product,
+                    imaging_method='tclean')[in_pb_tag]
+            else:
+                interf_config = self._kh.get_interf_config_for_feather_config(
+                    feather_config=config)
+                return self._fname_dict(
+                    target=target, config=interf_config, product=product,
+                    imaging_method='tclean')[in_pb_tag]
+
         def task_compress(
                 self,
                 target=None,
@@ -1247,9 +1280,9 @@ if casa_enabled:
             # Check input file existence
 
             if check_files:
-                files_exist = check_files_exist(indir + infile,
-                                                postprocessing_method=postprocessing_method,
-                                                )
+                files_exist = check_files_exist(
+                    indir + infile,
+                    postprocessing_method=postprocessing_method)
                 if not files_exist:
                     return ()
 
@@ -1304,19 +1337,26 @@ if casa_enabled:
             if not do_pb_too:
                 return ()
 
+            infile_pb = self._get_pb_filename(
+                target=target, config=config, product=product,
+                in_pb_tag=in_pb_tag, imaging_method=imaging_method)
             if check_files:
-                files_exist = check_files_exist(indir + infile,
-                                                postprocessing_method=postprocessing_method,
-                                                )
+                files_exist = check_files_exist(
+                    indir + infile_pb,
+                    postprocessing_method=postprocessing_method)
                 if not files_exist:
+                    logger.error(
+                        "Primary beam file missing - " + outfile_pb +
+                        " will NOT be produced for " + str(target) + " , " +
+                        str(product) + " , " + str(config))
                     return ()
 
             template = fname_dict_out[out_tag]
 
             if check_files:
-                files_exist = check_files_exist(outdir + template,
-                                                postprocessing_method=postprocessing_method,
-                                                )
+                files_exist = check_files_exist(
+                    outdir + template,
+                    postprocessing_method=postprocessing_method)
                 if not files_exist:
                     return ()
 
@@ -2271,6 +2311,7 @@ if casa_enabled:
                 config=None,
                 check_files=True,
                 ext_ext='',
+                imaging_method="tclean",
                 postprocessing_method="casa",
                 min_pixperbeam: int = 3,
                 convert_to_kelvin=None,
@@ -2305,6 +2346,7 @@ if casa_enabled:
                 do_pb_too=True,
                 do_trimrind=True,
                 min_pixperbeam=min_pixperbeam,
+                imaging_method=imaging_method,
                 **kw)
 
             if convert_to_kelvin is None:
@@ -2640,18 +2682,20 @@ if casa_enabled:
                     # config files
 
                     if imaging_method == 'sdintimaging':
-                        self.task_rename_sdintimaging(target=this_target, 
-                                                      product=this_product, 
-                                                      config=this_config,
-                                                      imaging_method=imaging_method,
-                                                      postprocessing_method=postprocessing_method,
-                                                      )
+                        self.task_rename_sdintimaging(
+                            target=this_target, 
+                            product=this_product, 
+                            config=this_config,
+                            imaging_method=imaging_method,
+                            postprocessing_method=postprocessing_method,
+                        )
 
                     self.recipe_cleanup_one_target(
                         target=this_target,
                         product=this_product,
                         config=this_config,
                         check_files=True,
+                        imaging_method=imaging_method,
                         postprocessing_method=postprocessing_method,
                         min_pixperbeam=min_pixperbeam,
                         convert_to_kelvin=convert_to_kelvin,
