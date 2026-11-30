@@ -859,28 +859,38 @@ if casa_enabled:
                         interf_config=config
                     )
 
-                    fname_dict_feather = self._fname_dict(
-                        target=target,
-                        config=feather_config,
-                        product=product,
-                        extra_ext=extra_ext_out,
-                    )
+                    # If we don't have a feather config, just return
+                    if feather_config is None:
+                        logger.info("No feather config found for " + str(config))
 
-                    out_weight_file = fname_dict_feather[out_tag]
+                    else:
+                        fname_dict_feather = self._fname_dict(
+                            target=target,
+                            config=feather_config,
+                            product=product,
+                            extra_ext=extra_ext_out,
+                        )
 
-                    logger.info("Copying from " + interf_weight_file)
-                    logger.info("Copying to " + out_weight_file)
-                    if not self._dry_run:
+                        out_weight_file = fname_dict_feather[out_tag]
 
-                        if postprocessing_method == "casa":
-                            ccr.copy_importfits(infile=indir + interf_weight_file,
-                                                outfile=indir + out_weight_file,
-                                                overwrite=True,
-                                                )
-                        elif postprocessing_method == "spectralcube":
-                            os.system(f"cp -rf {indir}{interf_weight_file}.fits {indir}{out_weight_file}.fits")
-                        else:
-                            raise ValueError(f"postprocessing_method should be one of {ALLOWED_POSTPROCESSING_METHODS}")
+                        logger.info("Copying from " + interf_weight_file)
+                        logger.info("Copying to " + out_weight_file)
+                        if not self._dry_run:
+                            if postprocessing_method == "casa":
+                                ccr.copy_importfits(
+                                    infile=indir + interf_weight_file,
+                                    outfile=indir + out_weight_file,
+                                    overwrite=True,
+                                )
+                            elif postprocessing_method == "spectralcube":
+                                os.system(
+                                    f"cp -rf {indir}{interf_weight_file}.fits {indir}{out_weight_file}.fits"
+                                )
+                            else:
+                                raise ValueError(
+                                    f"postprocessing_method should be one of "
+                                    f"{ALLOWED_POSTPROCESSING_METHODS}"
+                                )
 
             return ()
 
