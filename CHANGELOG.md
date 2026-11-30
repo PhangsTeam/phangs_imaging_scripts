@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove obsolete keywords so legacy singledish pipeline works again (#410).
 - ``ImagingChunkedHandler`` skips linear mosaic targets rather than crashing (#413).
 - Better calculation of singledish image size, to avoid huge images (#432)
+- Avoid scalar-conversion errors with newer numpy in singledish pipeline (#433).
 
 ### Dependencies
 - Bump actions/upload-artifact from 6 to 7 (#313).
