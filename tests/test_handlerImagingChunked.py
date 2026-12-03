@@ -386,3 +386,69 @@ def test_gather_into_cube_reports_partial_chunks(tmp_path):
         assert handler.task_gather_into_cube(root_name="dirty") is False
     finally:
         os.chdir(cwd)
+
+
+@pytest.mark.casa
+@pytest.mark.parametrize("copy_succeeds", [True, False])
+def test_gather_into_cube_reports_unwritten_cube(tmp_path, copy_succeeds):
+    """A stage is only complete if its cubes are on disk after gathering."""
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(tmp_path), [(0, 5)])
+    handler.image_root = "cube"
+    handler._uses_tempdir = False
+    handler._orig_imaging_dir = str(tmp_path) + os.sep
+
+    for ext in ["image", "model", "residual", "mask", "pb", "psf"]:
+        os.makedirs(f"{handler.chunk_params[0]['full_imagename']}_dirty.{ext}")
+
+    # With a single chunk, gathering copies the chunk rather than concatenating.
+    # A read-only imaging dir makes that copy fail
+    if not copy_succeeds:
+        os.chmod(tmp_path, 0o555)
+
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        assert handler.task_gather_into_cube(root_name="dirty") is copy_succeeds
+    finally:
+        os.chdir(cwd)
+        os.chmod(tmp_path, 0o755)
+
+    assert os.path.isdir(tmp_path / "cube_dirty.image") is copy_succeeds
+
+
+@pytest.mark.casa
+@pytest.mark.parametrize("do_cleanup_in_gather", [True, False])
+def test_run_imaging_passes_cleanup_in_gather(tmp_path, do_cleanup_in_gather):
+    """run_imaging passes do_cleanup_in_gather through to the cube gathering."""
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(tmp_path), [(0, 5)])
+    handler.skip_target = False
+    handler.recipe = "phangsalma"
+    handler.make_temp_dir = False
+    handler._uses_tempdir = False
+    handler._this_imaging_dir = str(tmp_path)
+
+    calls = []
+    handler.task_complete_gather_into_cubes = lambda **kwargs: calls.append(kwargs)
+
+    cwd = os.getcwd()
+    try:
+        handler.run_imaging(
+            do_dirty_image=False,
+            do_revert_to_dirty=False,
+            do_read_clean_mask=False,
+            do_multiscale_clean=False,
+            do_revert_to_multiscale=False,
+            do_singlescale_mask=False,
+            do_singlescale_clean=False,
+            do_revert_to_singlescale=False,
+            do_recombine_cubes=True,
+            do_export_to_fits=False,
+            do_cleanup=False,
+            do_cleanup_in_gather=do_cleanup_in_gather,
+        )
+    finally:
+        os.chdir(cwd)
+
+    assert calls == [{"root_name": "all", "do_cleanup_in_gather": do_cleanup_in_gather}]
