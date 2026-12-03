@@ -238,3 +238,151 @@ def test_chunked_pb_mask_fallback(tmp_path, mask_exists, params, expected_usemas
 
     assert clean_call.get_param("usemask") == expected_usemask
     assert clean_call.get_param("pbmask") == expected_pbmask
+
+
+_STAGES = ["dirty", "singlescale", "multiscale", None]
+
+
+def _gather_handler(tmp_path, chunk_ranges=((0, 5), (6, 11))):
+    """Bare chunked handler with fake per-chunk products for every stage on disk."""
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(tmp_path), list(chunk_ranges))
+    handler.image_root = "cube"
+    handler.skip_target = False
+    handler._uses_tempdir = False
+    handler._orig_imaging_dir = str(tmp_path) + os.sep
+    handler._this_imaging_dir = str(tmp_path) + os.sep
+
+    for params in handler.chunk_params.values():
+        for stage in _STAGES:
+            label = "" if stage is None else f"_{stage}"
+            for ext in ["image", "residual", "psf"]:
+                os.makedirs(f"{params['full_imagename']}{label}.{ext}")
+
+    return handler
+
+
+def _chunk_files(tmp_path):
+    return sorted(f for f in os.listdir(tmp_path) if "_chan" in f)
+
+
+def _stub_gather(handler, incomplete=()):
+    """Replace the CASA concat with a stub reporting success except for the given stages."""
+
+    calls = []
+
+    def gather(root_name=None, remove_chunks=False, overwrite=False):
+        calls.append(root_name)
+        return root_name not in incomplete
+
+    handler.task_gather_into_cube = gather
+    return calls
+
+
+@pytest.mark.casa
+def test_gather_without_cleanup_keeps_chunks(tmp_path):
+    """By default, gathering into cubes leaves every chunk on disk."""
+
+    handler = _gather_handler(tmp_path)
+    before = _chunk_files(tmp_path)
+    calls = _stub_gather(handler)
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all")
+    finally:
+        os.chdir(cwd)
+
+    assert calls == _STAGES
+    assert _chunk_files(tmp_path) == before
+
+
+@pytest.mark.casa
+def test_gather_with_cleanup_removes_each_stage(tmp_path, monkeypatch):
+    """With do_cleanup_in_gather, each stage's chunks go as soon as that stage is gathered."""
+
+    handler = _gather_handler(tmp_path)
+    calls = _stub_gather(handler)
+
+    # Record what is left on disk when each stage is gathered
+    on_disk = {}
+    gather = handler.task_gather_into_cube
+
+    def recording_gather(root_name=None, **kwargs):
+        on_disk[root_name] = _chunk_files(tmp_path)
+        return gather(root_name=root_name, **kwargs)
+
+    handler.task_gather_into_cube = recording_gather
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all", do_cleanup_in_gather=True)
+    finally:
+        os.chdir(cwd)
+
+    assert calls == _STAGES
+    assert _chunk_files(tmp_path) == []
+
+    # The dirty chunks are gone by the time the singlescale stage is gathered...
+    assert not any("_dirty." in f for f in on_disk["singlescale"])
+    assert any("_singlescale." in f for f in on_disk["singlescale"])
+    # ... and the untagged chunks are still there for the final stage
+    assert "cube_chan0_5.image" in on_disk[None]
+
+
+@pytest.mark.casa
+def test_gather_with_cleanup_keeps_incomplete_stage(tmp_path):
+    """A stage whose cubes were not all made keeps its chunks, as do the untagged ones."""
+
+    handler = _gather_handler(tmp_path)
+    _stub_gather(handler, incomplete=("multiscale",))
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all", do_cleanup_in_gather=True)
+    finally:
+        os.chdir(cwd)
+
+    left = _chunk_files(tmp_path)
+    assert not any("_dirty." in f or "_singlescale." in f for f in left)
+    assert any("_multiscale." in f for f in left)
+    assert "cube_chan0_5.image" in left
+
+
+@pytest.mark.casa
+def test_gather_with_cleanup_single_untagged_stage_keeps_other_stages(tmp_path):
+    """Gathering only the untagged stage must not remove the other stages' chunks."""
+
+    handler = _gather_handler(tmp_path)
+    before = _chunk_files(tmp_path)
+    _stub_gather(handler)
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name=None, do_cleanup_in_gather=True)
+    finally:
+        os.chdir(cwd)
+
+    assert _chunk_files(tmp_path) == before
+
+
+@pytest.mark.casa
+def test_gather_into_cube_reports_partial_chunks(tmp_path):
+    """A stage with only some of its chunks on disk is reported as incomplete."""
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(tmp_path), [(0, 5), (6, 11)])
+    handler.image_root = "cube"
+    handler._uses_tempdir = False
+    handler._orig_imaging_dir = str(tmp_path) + os.sep
+
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        # Nothing on disk: nothing to lose, so complete
+        assert handler.task_gather_into_cube(root_name="dirty") is True
+
+        # One of two chunks on disk: incomplete
+        os.makedirs(handler.chunk_params[0]["full_imagename"] + "_dirty.image")
+        assert handler.task_gather_into_cube(root_name="dirty") is False
+    finally:
+        os.chdir(cwd)

@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add optional tests to check if cube channels are noise only, and if so to mask them out (#399).
 - Expose ``max_loops`` for multiscale and singlescale clean in ``loop_imaging`` and chunked ``run_imaging`` (#428).
 - Support reading clean masks in ``ImagingChunkedHandler``, aligned per chunk, with the same primary beam mask fallback as ``ImagingHandler`` (#430).
+- Add ``do_cleanup_in_gather`` to chunked ``run_imaging``, removing each stage's chunks as soon as that stage is gathered into cubes, to lower the peak disk usage (#381).
 
 ### Changed
 

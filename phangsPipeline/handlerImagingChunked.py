@@ -337,6 +337,7 @@ if casa_enabled:
                 do_recombine_cubes=False,
                 do_export_to_fits=True,
                 do_cleanup=True,
+                do_cleanup_in_gather=False,
                 convergence_fracflux=0.01,
                 convergence_noise_z_threshold=None,
                 singlescale_threshold_value=1.0,
@@ -391,8 +392,18 @@ if casa_enabled:
                 If True, singlescale clean.
             do_revert_to_singlescale : bool
                 If True, revert to singlescale clean.
+            do_recombine_cubes : bool
+                If True, gather the chunks into final cubes once all chunks are imaged.
             do_export_to_fits : bool
                 If True, export ms data folders into fits-format image cube files.
+            do_cleanup : bool
+                If True, remove the per-chunk imaging products once the cubes are
+                gathered and exported.
+            do_cleanup_in_gather : bool
+                If True, remove each stage's per-chunk imaging products as soon as
+                that stage is gathered into cubes, rather than at the end. Lowers
+                the peak disk usage, but means a stage cannot be re-gathered without
+                re-imaging. Not switched on by do_all. Default is False.
             convergence_fracflux : float
                 Fractional flux convergence threshold for multiscale clean. Default is 0.01.
             convergence_noise_z_threshold : float
@@ -492,6 +503,7 @@ if casa_enabled:
                     do_recombine_cubes=do_recombine_cubes,
                     do_export_to_fits=do_export_to_fits,
                     do_cleanup=do_cleanup,
+                    do_cleanup_in_gather=do_cleanup_in_gather,
                     convergence_fracflux=convergence_fracflux,
                     convergence_noise_z_threshold=convergence_noise_z_threshold,
                     channel_noise_sigma_threshold=channel_noise_sigma_threshold,
@@ -920,6 +932,12 @@ if casa_enabled:
                                   overwrite=False):
             '''
             Gather the chunked data into a final cube.
+
+            Returns
+            -------
+            complete : bool
+                True if every image type with chunks on disk now has a final
+                cube, i.e. the chunks can safely be removed.
             '''
 
             if root_name is not None:
@@ -944,6 +962,9 @@ if casa_enabled:
                 effective_imaging_dir = self._orig_imaging_dir
             else:
                 effective_imaging_dir = self._this_imaging_dir
+
+            # Track image types whose final cube could not be made
+            incomplete_types = []
 
             # With the chunk names sorted, concat into cubes
             for img_type in fname_dict:
@@ -976,6 +997,10 @@ if casa_enabled:
                     continue
 
                 if len(chunk_fname_dict[img_type]) != self.nchunks:
+                    # Only a partial set of chunks is a problem: if none exist, there is
+                    # nothing to lose by cleaning up
+                    if len(chunk_fname_dict[img_type]) > 0:
+                        incomplete_types.append(img_type)
                     logger.error("Existing imaging products for type {} do not match the expected number of chunks.".format(img_type) +
                                 "This cube will not be made.")
                     if len(missing_chunks) > 0:
@@ -1008,6 +1033,11 @@ if casa_enabled:
                     im.done()
                     ia.close()
 
+                if not (os.path.exists(fname_dict[img_type]) or
+                        os.path.exists(self._orig_imaging_dir + fname_dict[img_type])):
+                    logger.error(f"Cube {fname_dict[img_type]} was not written.")
+                    incomplete_types.append(img_type)
+
             # (optional) clean up the per chunk imaging products
             if remove_chunks:
                 logger.info("Removing chunked imaging products for image type {}".format(root_name))
@@ -1016,6 +1046,8 @@ if casa_enabled:
                         continue
                     for chunk_imagename in chunk_fname_dict[img_type]:
                         os.system("rm -rf {}".format(chunk_imagename))
+
+            return len(incomplete_types) == 0
 
 
         @CleanCallFunctionDecorator
@@ -1677,9 +1709,26 @@ if casa_enabled:
 
         @CleanCallFunctionDecorator
         def task_complete_gather_into_cubes(self, root_name='all',
-                                            remove_chunks=False, overwrite=False):
+                                            remove_chunks=False, overwrite=False,
+                                            do_cleanup_in_gather=False):
             '''
             Intended to create a final set of cubes.
+
+            Parameters
+            ----------
+            root_name : str or None
+                Which cube stage to gather ('dirty', 'singlescale', 'multiscale',
+                None for the current imaging), or 'all' for every stage.
+            remove_chunks : bool
+                Passed to ``task_gather_into_cube``.
+            overwrite : bool
+                Overwrite existing cubes.
+            do_cleanup_in_gather : bool
+                If True, run ``task_cleanup`` on the chunks of each stage as soon as
+                that stage's cubes are gathered, rather than keeping every chunk on
+                disk until the end. This roughly halves the peak disk usage, but
+                means a stage cannot be re-gathered without re-imaging. Chunks are
+                only removed if every cube for that stage was made. Default False.
             '''
 
             if self.skip_target:
@@ -1695,11 +1744,35 @@ if casa_enabled:
                     raise Exception("Cannot find {0} in accepted types: {1}".format(root_name, accepted_root_names))
                 root_names = [root_name]
 
+            incomplete_roots = []
+
             for root in root_names:
 
-                self.task_gather_into_cube(root_name=root,
-                                           remove_chunks=remove_chunks,
-                                           overwrite=overwrite)
+                complete = self.task_gather_into_cube(root_name=root,
+                                                      remove_chunks=remove_chunks,
+                                                      overwrite=overwrite)
+
+                if not complete:
+                    incomplete_roots.append(root)
+
+                if not do_cleanup_in_gather:
+                    continue
+
+                if not complete:
+                    logger.warning(f"Not all cubes were made for stage {root}. Keeping its chunks.")
+                    continue
+
+                if root is None:
+                    # Cleaning up with no tag removes every product of the chunk, tagged
+                    # stages included, so only do it once all of those are safely gathered
+                    other_roots = [r for r in accepted_root_names if r is not None]
+                    if not all(r in root_names and r not in incomplete_roots for r in other_roots):
+                        logger.warning("Not every stage was gathered into cubes. "
+                                       "Keeping the untagged chunks, since removing them would remove all stages.")
+                        continue
+
+                logger.info(f"Cleaning up chunks for stage {root}")
+                self.task_cleanup(tag=root)
 
         @CleanCallFunctionDecorator
         def task_export_to_fits(
@@ -1801,6 +1874,7 @@ if casa_enabled:
                 do_recombine_cubes=False,
                 do_export_to_fits=True,
                 do_cleanup=True,
+                do_cleanup_in_gather=False,
                 convergence_fracflux=0.01,
                 convergence_noise_z_threshold=None,
                 channel_noise_sigma_threshold=None,
@@ -1919,7 +1993,8 @@ if casa_enabled:
             # Ensure products are re-combined into cubes. Do this in the current imaging directory
             if do_recombine_cubes:
                 if chunk_num is None:
-                    self.task_complete_gather_into_cubes(root_name='all')
+                    self.task_complete_gather_into_cubes(root_name='all',
+                                                         do_cleanup_in_gather=do_cleanup_in_gather)
 
                     # Export the products of the current clean to FITS files.
                     if do_export_to_fits:
