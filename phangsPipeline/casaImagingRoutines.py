@@ -981,7 +981,11 @@ def clean_loop(
         if convergence_noise_z_threshold is not None:
             n_pix = None
             _imagename = working_call.get_param('imagename')
-            pb_image = (_imagename + '.pb') if _imagename else None
+            if imaging_method == 'tclean':
+                pb_ext = '.pb'
+            elif imaging_method == 'sdintimaging':
+                pb_ext = '.joint.cube.pb'
+            pb_image = (_imagename + pb_ext + suffix) if _imagename else None
             if pb_image and os.path.isdir(pb_image):
                 try:
                     myia = casaStuff.iatool()
