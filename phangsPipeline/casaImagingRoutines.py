@@ -934,7 +934,7 @@ def clean_loop(
             delta_flux = abs(delta_flux)
 
         flux_per_iter = delta_flux / niter
-        frac_delta_flux = delta_flux / previous_flux
+        frac_delta_flux = delta_flux / abs(previous_flux)
 
         # If we don't have any model flux after iter 1, then catch that here
         if np.isnan(frac_delta_flux) and loop > 0:
