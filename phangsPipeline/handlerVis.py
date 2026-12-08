@@ -230,7 +230,7 @@ if casa_enabled:
                             target=this_target,
                             config=this_config,
                             product=this_product,
-                            exact=False,
+                            exact=True,
                             do_statwt=statwt_line,
                             extra_ext_in="",
                             contsub="prefer",
