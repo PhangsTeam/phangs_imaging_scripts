@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support reading clean masks in ``ImagingChunkedHandler``, aligned per chunk, with the same primary beam mask fallback as ``ImagingHandler`` (#430).
 - Add ``do_cleanup_in_gather`` to chunked ``run_imaging``, removing each stage's chunks as soon as that stage is gathered into cubes, to lower the peak disk usage (#438).
 - Add the Band 3 SO lines ``so3sigma21`` (86.094 GHz) and ``so3sigma32`` (99.300 GHz) and the ``so`` line family to ``utilsLines`` (#442).
+- Add ``scripts/download_from_keys.py``, which downloads from the ALMA archive the raw and auxiliary data of the members that a set of keys uses, unpacked into the layout of the ``ms_file_key`` paths (#PR).
 
 ### Changed
 
