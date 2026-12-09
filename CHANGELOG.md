@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mosaic weights are now generated after convolution and regridding, and will undo any primary beam corrections (#396).
 - Don't skip making large mosaics (but keep the log messages to inform users this is happening) (#405).
 - Begin removal of analysisUtils (#402).
+- Expose clean_loop niter_saturation_perchan and cycleniter_saturation_value in ImagingHandler.loop_imaging and ImagingChunkedHandler.run_imaging (#444).
 
 ### Fixed
 

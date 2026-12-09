@@ -343,6 +343,8 @@ if casa_enabled:
                 singlescale_threshold_value=1.0,
                 channel_noise_sigma_threshold=None,
                 max_loops=20,
+                niter_saturation_perchan=1000,
+                cycleniter_saturation_value=1000,
                 extra_ext_in=None,
                 suffix_in=None,
                 extra_ext_out=None,
@@ -418,6 +420,12 @@ if casa_enabled:
             max_loops : int
                 Maximum number of clean loops for the multiscale and singlescale
                 clean stages. Default is 20.
+            niter_saturation_perchan : float
+                Maximum niter per channel for each clean call in the multiscale and
+                singlescale clean loops. Default is 1000.
+            cycleniter_saturation_value : float
+                Maximum cycleniter for each clean call in the multiscale and
+                singlescale clean loops. Default is 1000.
             extra_ext_in : str
                 Extra extension for input files.
             suffix_in : str
@@ -509,6 +517,8 @@ if casa_enabled:
                     channel_noise_sigma_threshold=channel_noise_sigma_threshold,
                     singlescale_threshold_value=singlescale_threshold_value,
                     max_loops=max_loops,
+                    niter_saturation_perchan=niter_saturation_perchan,
+                    cycleniter_saturation_value=cycleniter_saturation_value,
                     dynamic_sizing=dynamic_sizing,
                     force_square=force_square,
                     overwrite=overwrite,
@@ -1295,6 +1305,8 @@ if casa_enabled:
             convergence_noise_z_threshold=None,
             channel_noise_sigma_threshold=None,
             max_loops=20,
+            niter_saturation_perchan=1000,
+            cycleniter_saturation_value=1000,
             backup=True,
             gather_chunks_into_cube=False,
             remove_chunks=False,
@@ -1380,12 +1392,12 @@ if casa_enabled:
                                 niter_base_perchan=10,
                                 niter_growth_model='geometric',
                                 niter_growth_factor=2.0,
-                                niter_saturation_perchan=1000,
+                                niter_saturation_perchan=niter_saturation_perchan,
                                 niter_other_input=None,
                                 cycleniter_base=100,
                                 cycleniter_growth_model='linear',
                                 cycleniter_growth_factor=1.0,
-                                cycleniter_saturation_value=1000,
+                                cycleniter_saturation_value=cycleniter_saturation_value,
                                 cycleniter_other_input=None,
                                 threshold_type='snr',
                                 threshold_value=4.0,
@@ -1589,6 +1601,8 @@ if casa_enabled:
                 threshold_value=1.0,
                 skip_singlescale_if_mask_empty=True,
                 max_loops=20,
+                niter_saturation_perchan=1000,
+                cycleniter_saturation_value=1000,
                 backup=True,
         ):
             """
@@ -1666,12 +1680,12 @@ if casa_enabled:
                         niter_base_perchan=10,
                         niter_growth_model='geometric',
                         niter_growth_factor=2.0,
-                        niter_saturation_perchan=1000,
+                        niter_saturation_perchan=niter_saturation_perchan,
                         niter_other_input=None,
                         cycleniter_base=100,
                         cycleniter_growth_model='linear',
                         cycleniter_growth_factor=1.0,
-                        cycleniter_saturation_value=1000,
+                        cycleniter_saturation_value=cycleniter_saturation_value,
                         cycleniter_other_input=None,
                         threshold_type='snr',
                         threshold_value=threshold_value,
@@ -1880,6 +1894,8 @@ if casa_enabled:
                 channel_noise_sigma_threshold=None,
                 singlescale_threshold_value=1.0,
                 max_loops=20,
+                niter_saturation_perchan=1000,
+                cycleniter_saturation_value=1000,
                 dynamic_sizing=True,
                 force_square=False,
                 export_multiscale=False,
@@ -1960,6 +1976,8 @@ if casa_enabled:
                                                channel_noise_sigma_threshold=channel_noise_sigma_threshold,
                                                skip_multiscale_if_mask_empty=skip_multiscale_if_mask_empty,
                                                max_loops=max_loops,
+                                               niter_saturation_perchan=niter_saturation_perchan,
+                                               cycleniter_saturation_value=cycleniter_saturation_value,
                                                gather_chunks_into_cube=False,
                                                )
 
@@ -1983,6 +2001,8 @@ if casa_enabled:
                                                 threshold_value=singlescale_threshold_value,
                                                 skip_singlescale_if_mask_empty=skip_singlescale_if_mask_empty,
                                                 max_loops=max_loops,
+                                                niter_saturation_perchan=niter_saturation_perchan,
+                                                cycleniter_saturation_value=cycleniter_saturation_value,
                                                 gather_chunks_into_cube=False)
 
                 # Reset the current imaging to the results of the singlescale clean.
