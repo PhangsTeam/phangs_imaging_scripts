@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expose ``max_loops`` for multiscale and singlescale clean in ``loop_imaging`` and chunked ``run_imaging`` (#428).
 - Support reading clean masks in ``ImagingChunkedHandler``, aligned per chunk, with the same primary beam mask fallback as ``ImagingHandler`` (#430).
 - Add ``do_cleanup_in_gather`` to chunked ``run_imaging``, removing each stage's chunks as soon as that stage is gathered into cubes, to lower the peak disk usage (#438).
+- Add the Band 3 SO lines ``so3sigma21`` (86.094 GHz) and ``so3sigma32`` (99.300 GHz) and the ``so`` line family to ``utilsLines`` (#442).
 
 ### Changed
 

@@ -141,6 +141,7 @@ line_families = {
     ],
     "oh": ["oh1612", "oh1665", "oh1667", "oh1720"],
     "cch": ["cch10_21"],
+    "so": ["so3sigma21", "so3sigma32"],  # SO 3Sigma N_J=2_2-1_1 and 2_3-1_2 (Band 3)
 }
 
 # The line list dictionary
@@ -305,6 +306,8 @@ line_list = {
     "oh1667": 1.66735900,
     "oh1720": 1.72052990,
     "cch10_21": 87.31692500,  # N= 1-0, J=3/2-1/2, F= 2-1
+    "so3sigma21": 86.09395,  # SO 3Sigma N_J=2_2-1_1
+    "so3sigma32": 99.29987,  # SO 3Sigma N_J=2_3-1_2
     # Couple of expected failure cases
     123: 123.456,
     "failure_case": "frequency_in_wrong_type",
