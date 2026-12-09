@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ``ImagingChunkedHandler`` skips linear mosaic targets rather than crashing (#413).
 - Better calculation of singledish image size, to avoid huge images (#432)
 - Avoid scalar-conversion errors with newer numpy in singledish pipeline (#433).
+- Fix fracflux convergence passing on negative model flux (#439).
+- Fix noise-z convergence never finding the pb image for sdintimaging (#439).
 
 ### Dependencies
 - Bump actions/upload-artifact from 6 to 7 (#313).
