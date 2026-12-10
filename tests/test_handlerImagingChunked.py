@@ -542,3 +542,62 @@ def test_complete_gather_keeps_clean_records(tmp_path, do_cleanup_in_gather):
 
     if do_cleanup_in_gather:
         assert _chunk_files(tmp_path) == []
+
+
+@pytest.mark.casa
+def test_gather_clean_records_in_temp_dir(tmp_path):
+    """With a temp dir in use, the records are gathered there, to be moved back with the cubes."""
+
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(temp_dir), [(0, 5)])
+    handler.image_root = "cube"
+    handler._uses_tempdir = True
+    handler._orig_imaging_dir = str(tmp_path) + os.sep
+    handler._this_imaging_dir = str(temp_dir)
+
+    _write_chunk_record(handler, 0, "multiscale")
+
+    assert handler.task_gather_clean_records() == [os.path.join(str(temp_dir), "cube_multiscale_record.txt")]
+    assert not os.path.exists(tmp_path / "cube_multiscale_record.txt")
+
+
+@pytest.mark.casa
+def test_gather_clean_records_without_comments(tmp_path):
+    """Records with blank lines and no column descriptions are still gathered."""
+
+    handler = _gather_handler(tmp_path, chunk_ranges=((0, 5),))
+
+    record_file = f"{handler.chunk_params[0]['full_imagename']}_singlescale_record.txt"
+    with open(record_file, "w") as f:
+        f.write(_RECORD_HEADER)
+        f.write("\n")
+        f.write("0, hogbom, 10, 100, 0.1mJy/beam, 0.01, 0.5, 0.1, 0.0\n")
+
+    handler.task_gather_clean_records()
+
+    out_file = tmp_path / "cube_singlescale_record.txt"
+    assert _read_rows(out_file) == [
+        "chunk, chan_start, chan_end, " + _RECORD_HEADER.rstrip("\n"),
+        "0, 0, 5, 0, hogbom, 10, 100, 0.1mJy/beam, 0.01, 0.5, 0.1, 0.0",
+    ]
+    assert "numbered from after chan_end" not in out_file.read_text()
+
+
+@pytest.mark.casa
+def test_complete_gather_dry_run_skips_clean_records(tmp_path):
+    """A dry run does not write the gathered records."""
+
+    handler = _gather_handler(tmp_path)
+    handler._dry_run = True
+    _stub_gather(handler)
+    _write_chunk_record(handler, 0, "multiscale")
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all")
+    finally:
+        os.chdir(cwd)
+
+    assert not os.path.exists(tmp_path / "cube_multiscale_record.txt")
