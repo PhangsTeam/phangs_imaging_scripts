@@ -1721,6 +1721,113 @@ if casa_enabled:
 
             return ()
 
+        def task_gather_clean_records(self, stages=('multiscale', 'singlescale')):
+            '''
+            Gather the per-chunk clean loop records into one record file per stage.
+
+            Each chunk's clean loop writes {chunk imagename}_{stage}_record.txt, which
+            would otherwise be removed with the rest of the chunk in ``task_cleanup``.
+            This writes {image_root}_{stage}_record.txt in the imaging directory, with
+            the chunk number and channel range prepended to every row. Chunks without
+            a record (e.g. the step was skipped because the mask was empty) are noted
+            in the file header.
+
+            If no chunk records exist for a stage (e.g. they were already gathered and
+            cleaned up), any existing gathered record is left untouched.
+
+            Parameters
+            ----------
+            stages : iterable of str
+                The clean stages to gather records for.
+
+            Returns
+            -------
+            record_files : list of str
+                The gathered record files that were written.
+            '''
+
+            # If a temp dir was used but has since been removed, search the original imaging dir
+            if not self.tempdir_exists:
+                effective_imaging_dir = self._orig_imaging_dir
+            else:
+                effective_imaging_dir = self._this_imaging_dir
+
+            record_files = []
+
+            for stage in stages:
+
+                header = None
+                comments = []
+                rows = []
+                missing_chunks = []
+
+                for this_chunk_num in self.chunk_params:
+
+                    chan_start, chan_end = self.chunk_params[this_chunk_num]['channel_range']
+
+                    chunk_record = os.path.join(effective_imaging_dir,
+                                                "{0}_{1}_record.txt".format(
+                                                    self.chunk_params[this_chunk_num]['image_name'],
+                                                    stage))
+
+                    if not os.path.isfile(chunk_record):
+                        missing_chunks.append(this_chunk_num)
+                        continue
+
+                    with open(chunk_record, 'r') as f:
+                        lines = [line.rstrip('\n') for line in f]
+
+                    # Column descriptions are the same for every chunk, so keep the first only
+                    first_record = header is None
+
+                    this_header = None
+                    for line in lines:
+                        if line.strip() == '':
+                            continue
+                        if line.startswith('#'):
+                            if first_record:
+                                comments.append(line)
+                            continue
+                        if this_header is None:
+                            this_header = line
+                            continue
+                        rows.append("{0}, {1}, {2}, {3}".format(this_chunk_num, chan_start, chan_end, line))
+
+                    if header is None:
+                        header = this_header
+
+                if header is None:
+                    logger.debug(f"No chunk clean records found for stage {stage}.")
+                    continue
+
+                out_file = os.path.join(effective_imaging_dir,
+                                        "{0}_{1}_record.txt".format(self.image_root, stage))
+
+                logger.info(f"Gathering {self.nchunks - len(missing_chunks)} chunk clean records for "
+                            f"stage {stage} into {out_file}")
+                if len(missing_chunks) > 0:
+                    logger.warning(f"No {stage} clean record for chunks {missing_chunks}")
+
+                with open(out_file, 'w') as f:
+                    f.write("chunk, chan_start, chan_end, {}\n".format(header))
+                    f.write("# Clean loop records for each chunk of the chunked imaging.\n")
+                    f.write("# chunk: Chunk number.\n")
+                    f.write("# chan_start, chan_end: First and last channel of the chunk.\n")
+                    if len(comments) > 0:
+                        f.write("# The remaining columns are as in each chunk's own record, "
+                                "numbered from after chan_end:\n")
+                    for line in comments:
+                        f.write(line + "\n")
+                    if len(missing_chunks) > 0:
+                        f.write("# No record for chunks (step not run or skipped): {}\n".format(
+                            ", ".join(str(c) for c in missing_chunks)))
+                    for row in rows:
+                        f.write(row + "\n")
+
+                record_files.append(out_file)
+
+            return record_files
+
         @CleanCallFunctionDecorator
         def task_complete_gather_into_cubes(self, root_name='all',
                                             remove_chunks=False, overwrite=False,
@@ -1757,6 +1864,11 @@ if casa_enabled:
                 if root_name not in accepted_root_names:
                     raise Exception("Cannot find {0} in accepted types: {1}".format(root_name, accepted_root_names))
                 root_names = [root_name]
+
+            # Gather the clean loop records before any chunks are cleaned up,
+            # since cleaning up a chunk also removes its records
+            if not self._dry_run:
+                self.task_gather_clean_records()
 
             incomplete_roots = []
 
