@@ -601,3 +601,62 @@ def test_complete_gather_dry_run_skips_clean_records(tmp_path):
         os.chdir(cwd)
 
     assert not os.path.exists(tmp_path / "cube_multiscale_record.txt")
+
+
+@pytest.mark.casa
+def test_parallel_chunk_jobs_keep_clean_records(tmp_path):
+    """Chunks imaged in separate jobs, each in its own temp dir, keep their records for a later gather job."""
+
+    orig_dir = tmp_path / "imaging"
+    orig_dir.mkdir()
+    chunk_ranges = [(0, 5), (6, 11)]
+
+    def chunk_job_handler(temp_name):
+        temp_dir = tmp_path / temp_name
+        temp_dir.mkdir()
+        handler = _bare_chunked_handler(_StubKeyHandler(None), str(temp_dir), chunk_ranges)
+        handler.image_root = "cube"
+        handler.skip_target = False
+        handler.recipe = "phangsalma"
+        handler.make_temp_dir = True
+        handler.copy_ms_to_temp = False
+        handler._uses_tempdir = True
+        handler._orig_imaging_dir = str(orig_dir)
+        handler._this_imaging_dir = str(temp_dir)
+        handler.full_vis_file = str(orig_dir / "cube.ms")
+        return handler
+
+    cwd = os.getcwd()
+    try:
+        # One job per chunk, each writing its record in its own temp dir
+        for chunk_num in range(len(chunk_ranges)):
+            handler = chunk_job_handler(f"temp_{chunk_num}")
+            _write_chunk_record(handler, chunk_num, "multiscale")
+            handler.run_imaging(
+                chunk_num=chunk_num,
+                do_dirty_image=False,
+                do_revert_to_dirty=False,
+                do_read_clean_mask=False,
+                do_multiscale_clean=False,
+                do_revert_to_multiscale=False,
+                do_singlescale_mask=False,
+                do_singlescale_clean=False,
+                do_revert_to_singlescale=False,
+                do_recombine_cubes=False,
+            )
+            assert not os.path.exists(tmp_path / f"temp_{chunk_num}")
+            assert os.path.isfile(orig_dir / f"cube_chan{chunk_ranges[chunk_num][0]}_"
+                                             f"{chunk_ranges[chunk_num][1]}_multiscale_record.txt")
+
+        # A separate gather job, whose own temp dir was never made
+        gather_handler = chunk_job_handler("temp_gather")
+        os.rmdir(tmp_path / "temp_gather")
+        _stub_gather(gather_handler)
+        gather_handler.task_complete_gather_into_cubes(root_name="all", do_cleanup_in_gather=True)
+    finally:
+        os.chdir(cwd)
+
+    rows = _read_rows(orig_dir / "cube_multiscale_record.txt")
+    assert len(rows) == 1 + 2 * 2
+    assert rows[1].startswith("0, 0, 5, ")
+    assert rows[-1].startswith("1, 6, 11, ")

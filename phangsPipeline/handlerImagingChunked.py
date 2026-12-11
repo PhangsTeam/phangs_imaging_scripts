@@ -1735,6 +1735,10 @@ if casa_enabled:
             If no chunk records exist for a stage (e.g. they were already gathered and
             cleaned up), any existing gathered record is left untouched.
 
+            When chunks are imaged in separate jobs, each in its own temp dir, every
+            chunk's records are moved back to the imaging directory with the rest of
+            its products at the end of its job, so a later gather job finds them there.
+
             Parameters
             ----------
             stages : iterable of str
