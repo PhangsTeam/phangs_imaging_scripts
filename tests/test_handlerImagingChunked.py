@@ -452,3 +452,211 @@ def test_run_imaging_passes_cleanup_in_gather(tmp_path, do_cleanup_in_gather):
         os.chdir(cwd)
 
     assert calls == [{"root_name": "all", "do_cleanup_in_gather": do_cleanup_in_gather}]
+
+
+_RECORD_HEADER = "loopnum, deconvolver, niter, cycleniter, threshold, noise, model_flux, frac_delta_flux, noise_z_score\n"
+
+
+def _write_chunk_record(handler, chunk_num, stage, nloops=2):
+    """Write a clean loop record for a chunk, in the format clean_loop uses."""
+
+    record_file = f"{handler.chunk_params[chunk_num]['full_imagename']}_{stage}_record.txt"
+    with open(record_file, "w") as f:
+        f.write(_RECORD_HEADER)
+        f.write("# column 1: Loop number.\n")
+        for loop in range(nloops):
+            f.write(f"{loop}, {stage}, {10 * (loop + 1)}, 100, 0.1mJy/beam, 0.01, {chunk_num}.5, 0.1, 0.0\n")
+    return record_file
+
+
+def _read_rows(record_file):
+    with open(record_file) as f:
+        return [line.rstrip("\n") for line in f if line.strip() and not line.startswith("#")]
+
+
+@pytest.mark.casa
+def test_gather_clean_records(tmp_path):
+    """Per-chunk records are gathered into one record per stage, with the chunk prepended."""
+
+    handler = _gather_handler(tmp_path, chunk_ranges=((0, 5), (6, 11), (12, 17)))
+
+    # The multiscale step was skipped for the last chunk, and no singlescale was run
+    _write_chunk_record(handler, 0, "multiscale", nloops=2)
+    _write_chunk_record(handler, 1, "multiscale", nloops=3)
+
+    record_files = handler.task_gather_clean_records()
+
+    out_file = os.path.join(str(tmp_path), "cube_multiscale_record.txt")
+    assert record_files == [out_file]
+    assert not os.path.exists(tmp_path / "cube_singlescale_record.txt")
+
+    rows = _read_rows(out_file)
+    assert rows[0] == "chunk, chan_start, chan_end, " + _RECORD_HEADER.rstrip("\n")
+    assert len(rows) == 1 + 2 + 3
+    assert rows[1].startswith("0, 0, 5, 0, multiscale, 10,")
+    assert rows[-1].startswith("1, 6, 11, 2, multiscale, 30,")
+
+    with open(out_file) as f:
+        text = f.read()
+    assert "# column 1: Loop number." in text
+    assert text.count("# column 1: Loop number.") == 1
+    assert "# No record for chunks (step not run or skipped): 2\n" in text
+
+
+@pytest.mark.casa
+def test_gather_clean_records_keeps_existing_without_chunks(tmp_path):
+    """With no chunk records left, an already gathered record is not overwritten."""
+
+    handler = _gather_handler(tmp_path)
+
+    out_file = tmp_path / "cube_multiscale_record.txt"
+    out_file.write_text("already gathered\n")
+
+    assert handler.task_gather_clean_records() == []
+    assert out_file.read_text() == "already gathered\n"
+
+
+@pytest.mark.casa
+@pytest.mark.parametrize("do_cleanup_in_gather", [True, False])
+def test_complete_gather_keeps_clean_records(tmp_path, do_cleanup_in_gather):
+    """Gathering into cubes keeps the clean records, even when the chunks are cleaned up."""
+
+    handler = _gather_handler(tmp_path)
+    _stub_gather(handler)
+
+    for chunk_num in handler.chunk_params:
+        for stage in ["multiscale", "singlescale"]:
+            _write_chunk_record(handler, chunk_num, stage)
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all",
+                                                do_cleanup_in_gather=do_cleanup_in_gather)
+    finally:
+        os.chdir(cwd)
+
+    for stage in ["multiscale", "singlescale"]:
+        rows = _read_rows(tmp_path / f"cube_{stage}_record.txt")
+        assert len(rows) == 1 + 2 * 2
+        assert rows[-1].startswith(f"1, 6, 11, 1, {stage},")
+
+    if do_cleanup_in_gather:
+        assert _chunk_files(tmp_path) == []
+
+
+@pytest.mark.casa
+def test_gather_clean_records_in_temp_dir(tmp_path):
+    """With a temp dir in use, the records are gathered there, to be moved back with the cubes."""
+
+    temp_dir = tmp_path / "temp"
+    temp_dir.mkdir()
+
+    handler = _bare_chunked_handler(_StubKeyHandler(None), str(temp_dir), [(0, 5)])
+    handler.image_root = "cube"
+    handler._uses_tempdir = True
+    handler._orig_imaging_dir = str(tmp_path) + os.sep
+    handler._this_imaging_dir = str(temp_dir)
+
+    _write_chunk_record(handler, 0, "multiscale")
+
+    assert handler.task_gather_clean_records() == [os.path.join(str(temp_dir), "cube_multiscale_record.txt")]
+    assert not os.path.exists(tmp_path / "cube_multiscale_record.txt")
+
+
+@pytest.mark.casa
+def test_gather_clean_records_without_comments(tmp_path):
+    """Records with blank lines and no column descriptions are still gathered."""
+
+    handler = _gather_handler(tmp_path, chunk_ranges=((0, 5),))
+
+    record_file = f"{handler.chunk_params[0]['full_imagename']}_singlescale_record.txt"
+    with open(record_file, "w") as f:
+        f.write(_RECORD_HEADER)
+        f.write("\n")
+        f.write("0, hogbom, 10, 100, 0.1mJy/beam, 0.01, 0.5, 0.1, 0.0\n")
+
+    handler.task_gather_clean_records()
+
+    out_file = tmp_path / "cube_singlescale_record.txt"
+    assert _read_rows(out_file) == [
+        "chunk, chan_start, chan_end, " + _RECORD_HEADER.rstrip("\n"),
+        "0, 0, 5, 0, hogbom, 10, 100, 0.1mJy/beam, 0.01, 0.5, 0.1, 0.0",
+    ]
+    assert "numbered from after chan_end" not in out_file.read_text()
+
+
+@pytest.mark.casa
+def test_complete_gather_dry_run_skips_clean_records(tmp_path):
+    """A dry run does not write the gathered records."""
+
+    handler = _gather_handler(tmp_path)
+    handler._dry_run = True
+    _stub_gather(handler)
+    _write_chunk_record(handler, 0, "multiscale")
+
+    cwd = os.getcwd()
+    try:
+        handler.task_complete_gather_into_cubes(root_name="all")
+    finally:
+        os.chdir(cwd)
+
+    assert not os.path.exists(tmp_path / "cube_multiscale_record.txt")
+
+
+@pytest.mark.casa
+def test_parallel_chunk_jobs_keep_clean_records(tmp_path):
+    """Chunks imaged in separate jobs, each in its own temp dir, keep their records for a later gather job."""
+
+    orig_dir = tmp_path / "imaging"
+    orig_dir.mkdir()
+    chunk_ranges = [(0, 5), (6, 11)]
+
+    def chunk_job_handler(temp_name):
+        temp_dir = tmp_path / temp_name
+        temp_dir.mkdir()
+        handler = _bare_chunked_handler(_StubKeyHandler(None), str(temp_dir), chunk_ranges)
+        handler.image_root = "cube"
+        handler.skip_target = False
+        handler.recipe = "phangsalma"
+        handler.make_temp_dir = True
+        handler.copy_ms_to_temp = False
+        handler._uses_tempdir = True
+        handler._orig_imaging_dir = str(orig_dir)
+        handler._this_imaging_dir = str(temp_dir)
+        handler.full_vis_file = str(orig_dir / "cube.ms")
+        return handler
+
+    cwd = os.getcwd()
+    try:
+        # One job per chunk, each writing its record in its own temp dir
+        for chunk_num in range(len(chunk_ranges)):
+            handler = chunk_job_handler(f"temp_{chunk_num}")
+            _write_chunk_record(handler, chunk_num, "multiscale")
+            handler.run_imaging(
+                chunk_num=chunk_num,
+                do_dirty_image=False,
+                do_revert_to_dirty=False,
+                do_read_clean_mask=False,
+                do_multiscale_clean=False,
+                do_revert_to_multiscale=False,
+                do_singlescale_mask=False,
+                do_singlescale_clean=False,
+                do_revert_to_singlescale=False,
+                do_recombine_cubes=False,
+            )
+            assert not os.path.exists(tmp_path / f"temp_{chunk_num}")
+            assert os.path.isfile(orig_dir / f"cube_chan{chunk_ranges[chunk_num][0]}_"
+                                             f"{chunk_ranges[chunk_num][1]}_multiscale_record.txt")
+
+        # A separate gather job, whose own temp dir was never made
+        gather_handler = chunk_job_handler("temp_gather")
+        os.rmdir(tmp_path / "temp_gather")
+        _stub_gather(gather_handler)
+        gather_handler.task_complete_gather_into_cubes(root_name="all", do_cleanup_in_gather=True)
+    finally:
+        os.chdir(cwd)
+
+    rows = _read_rows(orig_dir / "cube_multiscale_record.txt")
+    assert len(rows) == 1 + 2 * 2
+    assert rows[1].startswith("0, 0, 5, ")
+    assert rows[-1].startswith("1, 6, 11, ")

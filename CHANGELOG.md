@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pass imaging_method to task_align_for_mosaic for sdintimaging (#400).
 - Appropriately change spectral units from velocity to frequency when regridding (#398).
 - Ensure fits import adds Stokes axis in feather routines (#407).
+- Keep the clean loop records from ``ImagingChunkedHandler``, gathering the per-chunk records into one ``{image_root}_{stage}_record.txt`` per stage before the chunks are cleaned up (#445).
 - Fixed regression in get_ghz_range_for_line (#409).
 - Remove obsolete keywords so legacy singledish pipeline works again (#410).
 - ``ImagingChunkedHandler`` skips linear mosaic targets rather than crashing (#413).
