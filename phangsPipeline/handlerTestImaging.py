@@ -40,6 +40,7 @@ Example:
 
 import logging
 import os
+import math
 
 logger = logging.getLogger(__name__)
 
@@ -588,10 +589,60 @@ if casa_enabled:
                             logger.info(f"Test image exists, skipping: {fname_dict['psf']}")
                             result['status'] = 'skipped'
                         else:
-                            # Pick cell and imsize
+                            # Pick cell and imsize, then apply the standard override precedence:
+                            # target_config_product -> target_config -> target -> all.
                             if not self._dry_run:
                                 cell, imsize = imr.estimate_cell_and_imsize(
                                     clean_call.get_param('vis'), oversamp=5, force_square=False)
+
+                                imsize = [int(x) for x in imsize]
+                                orig_cell_arcsec = float(str(cell).replace('arcsec', ''))
+                                orig_imsize = list(imsize)
+
+                                override_keys = [
+                                    this_target + '_' + this_config + '_' + this_product,
+                                    this_target + '_' + this_config,
+                                    this_target,
+                                    'all',
+                                ]
+
+                                override_cell = None
+                                override_deltara = None
+                                override_deltadec = None
+                                for override_key in override_keys:
+                                    if override_cell is None:
+                                        override_cell = self._kh.get_overrides(override_key, 'cell')
+                                    if override_deltara is None:
+                                        override_deltara = self._kh.get_overrides(override_key, 'deltara')
+                                    if override_deltadec is None:
+                                        override_deltadec = self._kh.get_overrides(override_key, 'deltadec')
+
+                                if override_cell is not None:
+                                    logger.info('applying overriding cell ' + str(override_cell) + ' arcsec')
+                                    cell_arcsec = abs(float(override_cell))
+                                    cell = str(cell_arcsec) + 'arcsec'
+                                else:
+                                    cell_arcsec = orig_cell_arcsec
+
+                                if override_deltara is not None:
+                                    logger.info('applying overriding deltara ' + str(override_deltara) + ' arcsec')
+                                    deltara = abs(float(override_deltara))
+                                else:
+                                    deltara = orig_imsize[0] * orig_cell_arcsec
+                                if override_deltara is not None or cell_arcsec != orig_cell_arcsec:
+                                    imsize[0] = int(math.ceil(deltara / cell_arcsec / 2.0) * 2)
+
+                                if override_deltadec is not None:
+                                    logger.info('applying overriding deltadec ' + str(override_deltadec) + ' arcsec')
+                                    deltadec = abs(float(override_deltadec))
+                                else:
+                                    deltadec = orig_imsize[1] * orig_cell_arcsec
+                                if override_deltadec is not None or cell_arcsec != orig_cell_arcsec:
+                                    imsize[1] = int(math.ceil(deltadec / cell_arcsec / 2.0) * 2)
+
+                                if any(x is not None for x in [override_cell, override_deltara, override_deltadec]):
+                                    logger.info('cell={0}; imsize={1} (after overrides)'.format(cell, imsize))
+
                                 clean_call.set_param('cell', cell, nowarning=True)
                                 clean_call.set_param('imsize', imsize, nowarning=True)
                             else:
@@ -605,6 +656,9 @@ if casa_enabled:
                                     cell_str.replace('arcsec', ''))
                             else:
                                 result['cell_arcsec'] = float(cell_str)
+
+                            # Record pixel scale
+                            result['imsize'] = str(clean_call.get_param('imsize'))
 
                             # Make dirty image
                             self.task_make_test_dirty_image(clean_call=clean_call)
@@ -650,6 +704,7 @@ if casa_enabled:
 
                         logger.info(
                             f"Result: cell={result.get('cell_arcsec', 'N/A')} arcsec, "
+                            f"imsize={result.get('imsize', 'N/A')}, "
                             f"bmaj={result.get('bmaj_arcsec', 'N/A')} arcsec, "
                             f"bmin={result.get('bmin_arcsec', 'N/A')} arcsec, "
                             f"rms={result.get('rms', 'N/A')}, "
