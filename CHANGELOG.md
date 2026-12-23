@@ -86,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Avoid scalar-conversion errors with newer numpy in singledish pipeline (#433).
 - Fix fracflux convergence passing on negative model flux (#439).
 - Fix noise-z convergence never finding the pb image for sdintimaging (#439).
+- Fixed SD images occasionally not having a beam (#447).
 
 ### Dependencies
 - Bump actions/upload-artifact from 6 to 7 (#313).

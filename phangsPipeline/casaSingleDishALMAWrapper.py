@@ -11,7 +11,7 @@ from astropy.io import fits
 from astropy.table import Table
 
 from . import casaStuff
-from .utilsSingleDish import get_sourcename, get_singledish_imaging_params
+from .utilsSingleDish import get_singledish_beam_size, get_sourcename, get_singledish_imaging_params
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +115,31 @@ def SDImaging(
         overwrite=overwrite,
         outfile=outname,
     )
+
+    # Sometimes, the beam is missing from the image header. If so, we need to calculate it and add it back in.
+    myia = casaStuff.iatool()
+    myia.open(outimage)
+    beam = myia.restoringbeam()
+    if len(beam) == 0:
+        logger.warning("Beam is missing from image. Will add in manually.")
+
+        restoring_beam_size = get_singledish_beam_size(
+            freq=freq_Hz * u.Hz,
+            dish_dia=12.0 * u.m,
+            beam_coefficient=1.13,
+        )
+
+        # Convert to string
+        restoring_beam_size_str = f"{restoring_beam_size:.2f}arcsec"
+
+        logger.info(f"Setting restoring beam size: {restoring_beam_size:.2f} arcsec")
+        
+        myia.setrestoringbeam(
+            major=restoring_beam_size_str,
+            minor=restoring_beam_size_str,
+            pa="0deg",
+        )
+    myia.close()
 
     # Trim the image:
     myia = casaStuff.iatool()
